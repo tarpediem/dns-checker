@@ -1,0 +1,413 @@
+# Kubernetes Configuration for CSV Upload Feature
+
+---
+# ConfigMap for CSV upload configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dns-checker-csv-config
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: csv-upload
+data:
+  MAX_FILE_SIZE_SERVERS: "5242880"
+  MAX_FILE_SIZE_DOMAINS: "2097152"
+  UPLOAD_TIMEOUT: "30000"
+  CSV_RATE_LIMIT_WINDOW_MS: "60000"
+  CSV_RATE_LIMIT_MAX_REQUESTS: "5"
+  MAX_CSV_ROWS_SERVERS: "1000"
+  MAX_CSV_ROWS_DOMAINS: "500"
+  CSV_CONCURRENT_PROCESSING: "3"
+  CSV_CHUNK_SIZE: "100"
+  CSV_VALIDATION_TIMEOUT: "10000"
+  TEMP_UPLOAD_DIR: "/tmp/uploads"
+  UPLOAD_CLEANUP_INTERVAL: "300000"
+  UPLOAD_RETENTION_TIME: "3600000"
+  ALLOWED_CSV_MIME_TYPES: "text/csv,application/csv,text/plain"
+  ENABLE_CSV_CONTENT_VALIDATION: "true"
+  MAX_FILENAME_LENGTH: "255"
+  SANITIZE_FILENAMES: "true"
+
+---
+# Secret for sensitive CSV configuration
+apiVersion: v1
+kind: Secret
+metadata:
+  name: dns-checker-csv-secrets
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: csv-upload
+type: Opaque
+stringData:
+  CSV_ENCRYPTION_KEY: "your-encryption-key-here"
+  VIRUS_SCAN_API_KEY: "your-virus-scan-api-key-here"
+
+---
+# PersistentVolume for temporary file storage
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: csv-temp-storage-pv
+  labels:
+    app: dns-checker
+    component: csv-upload
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: fast-ssd
+  hostPath:
+    path: /tmp/k8s-csv-uploads
+    type: DirectoryOrCreate
+
+---
+# PersistentVolumeClaim for temporary file storage
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: csv-temp-storage-pvc
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: csv-upload
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+# Updated Deployment with CSV upload support
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dns-checker-backend
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: backend
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: dns-checker
+      component: backend
+  template:
+    metadata:
+      labels:
+        app: dns-checker
+        component: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "3001"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+      containers:
+      - name: backend
+        image: ghcr.io/your-org/dns-checker-backend:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 3001
+          name: http
+          protocol: TCP
+        env:
+        - name: NODE_ENV
+          value: "production"
+        - name: PORT
+          value: "3001"
+        - name: REDIS_URL
+          value: "redis://dns-checker-redis:6379"
+        envFrom:
+        - configMapRef:
+            name: dns-checker-csv-config
+        - secretRef:
+            name: dns-checker-csv-secrets
+        volumeMounts:
+        - name: csv-temp-storage
+          mountPath: /tmp/uploads
+        - name: app-logs
+          mountPath: /app/logs
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi" 
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3001
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /api/ready
+            port: 3001
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: false # Needed for temporary file uploads
+      volumes:
+      - name: csv-temp-storage
+        persistentVolumeClaim:
+          claimName: csv-temp-storage-pvc
+      - name: app-logs
+        emptyDir:
+          sizeLimit: 1Gi
+
+---
+# Service for backend with CSV upload support
+apiVersion: v1
+kind: Service
+metadata:
+  name: dns-checker-backend
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: backend
+spec:
+  selector:
+    app: dns-checker
+    component: backend
+  ports:
+  - name: http
+    port: 3001
+    targetPort: 3001
+    protocol: TCP
+  type: ClusterIP
+
+---
+# NetworkPolicy for CSV upload security
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns-checker-csv-network-policy
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: csv-upload
+spec:
+  podSelector:
+    matchLabels:
+      app: dns-checker
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: nginx-ingress
+    - podSelector:
+        matchLabels:
+          app: dns-checker
+          component: frontend
+    ports:
+    - protocol: TCP
+      port: 3001
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: dns-checker
+          component: redis
+    ports:
+    - protocol: TCP
+      port: 6379
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 53  # DNS
+    - protocol: UDP
+      port: 53  # DNS
+
+---
+# Ingress configuration for CSV uploads
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dns-checker-csv-ingress
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: csv-upload
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "6m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/rate-limit: "5"
+    nginx.ingress.kubernetes.io/rate-limit-window: "1m"
+    nginx.ingress.kubernetes.io/limit-whitelist: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  tls:
+  - hosts:
+    - dns-checker.example.com
+    secretName: dns-checker-tls
+  rules:
+  - host: dns-checker.example.com
+    http:
+      paths:
+      - path: /api/servers/bulk-import
+        pathType: Exact
+        backend:
+          service:
+            name: dns-checker-backend
+            port:
+              number: 3001
+      - path: /api/dns/bulk-check
+        pathType: Exact
+        backend:
+          service:
+            name: dns-checker-backend
+            port:
+              number: 3001
+
+---
+# ServiceMonitor for Prometheus
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dns-checker-csv-metrics
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: csv-upload
+spec:
+  selector:
+    matchLabels:
+      app: dns-checker
+      component: backend
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 15s
+    scrapeTimeout: 10s
+
+---
+# PrometheusRule for CSV upload alerts
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: dns-checker-csv-alerts
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: csv-upload
+spec:
+  groups:
+  - name: csv_upload_alerts
+    rules:
+    - alert: HighCSVUploadFailureRate
+      expr: rate(csv_upload_errors_total[5m]) > 0.1
+      for: 2m
+      labels:
+        severity: warning
+        component: csv_upload
+      annotations:
+        summary: "High CSV upload failure rate detected"
+        description: "CSV upload failure rate is {{ $value }} errors per second"
+
+    - alert: CSVProcessingTimeout
+      expr: csv_processing_duration_seconds{quantile="0.95"} > 30
+      for: 1m
+      labels:
+        severity: warning
+        component: csv_upload
+      annotations:
+        summary: "CSV processing is taking too long"
+        description: "95th percentile CSV processing time is {{ $value }} seconds"
+
+---
+# PodDisruptionBudget for high availability
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dns-checker-backend-pdb
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: backend
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: dns-checker
+      component: backend
+
+---
+# HorizontalPodAutoscaler for dynamic scaling
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: dns-checker-backend-hpa
+  namespace: dns-checker
+  labels:
+    app: dns-checker
+    component: backend
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: dns-checker-backend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  - type: Pods
+    pods:
+      metric:
+        name: csv_concurrent_uploads
+      target:
+        type: AverageValue
+        averageValue: "3"
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 10
+        periodSeconds: 60

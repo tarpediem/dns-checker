@@ -1,0 +1,215 @@
+# DNS Checker Production Alert Rules
+groups:
+  - name: dns_checker_critical
+    rules:
+      # Service Down Alert
+      - alert: ServiceDown
+        expr: up{job=~"dns-checker-backend|nginx|redis"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "DNS Checker service is down"
+          description: "{{ $labels.job }} service on {{ $labels.instance }} has been down for more than 30 seconds"
+          runbook_url: "https://runbook.example.com/ServiceDown"
+
+      # Critical Error Rate
+      - alert: CriticalErrorRate
+        expr: dns_checker:error_rate_5m > 0.1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical error rate in DNS Checker"
+          description: "Error rate is {{ $value | humanizePercentage }} over the last 5 minutes"
+          runbook_url: "https://runbook.example.com/HighErrorRate"
+
+      # Database Connection Failure
+      - alert: RedisConnectionFailure
+        expr: redis_connected_clients{job="redis"} == 0 or absent(redis_connected_clients{job="redis"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis connection failure"
+          description: "Redis has no connected clients or is unreachable"
+          runbook_url: "https://runbook.example.com/RedisFailure"
+
+      # SSL Certificate Expiry
+      - alert: SSLCertificateExpiry
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time() < 86400 * 7
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "SSL certificate expiring soon"
+          description: "SSL certificate for {{ $labels.instance }} expires in {{ $value | humanizeDuration }}"
+          runbook_url: "https://runbook.example.com/SSLCertExpiry"
+
+  - name: dns_checker_performance
+    rules:
+      # High Response Time Alert
+      - alert: HighResponseTime
+        expr: dns_checker:response_time_p95 > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High response time detected"
+          description: "95th percentile response time is {{ $value }}s for the last 5 minutes"
+          runbook_url: "https://runbook.example.com/HighLatency"
+
+      # High Request Rate
+      - alert: HighRequestRate
+        expr: dns_checker:request_rate_5m > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High request rate detected"
+          description: "Request rate is {{ $value }} requests/sec over the last 5 minutes"
+
+      # DNS Resolution Failures
+      - alert: DNSResolutionFailures
+        expr: dns_checker:dns_resolution_success_rate < 0.9
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High DNS resolution failure rate"
+          description: "DNS resolution success rate is {{ $value | humanizePercentage }}"
+          runbook_url: "https://runbook.example.com/DNSFailures"
+
+      # Cache Performance
+      - alert: HighCacheMissRate
+        expr: redis_keyspace_misses_total / (redis_keyspace_hits_total + redis_keyspace_misses_total) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High cache miss rate"
+          description: "Cache miss rate is {{ $value | humanizePercentage }}"
+          runbook_url: "https://runbook.example.com/CacheIssues"
+
+  - name: dns_checker_resources
+    rules:
+      # High Memory Usage
+      - alert: HighMemoryUsage
+        expr: (container_memory_usage_bytes{name=~"dns-checker.*"} / container_spec_memory_limit_bytes{name=~"dns-checker.*"}) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is {{ $value | humanizePercentage }} on {{ $labels.name }}"
+          runbook_url: "https://runbook.example.com/HighMemory"
+
+      # High CPU Usage
+      - alert: HighCPUUsage
+        expr: rate(container_cpu_usage_seconds_total{name=~"dns-checker.*"}[5m]) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage detected"
+          description: "CPU usage is {{ $value | humanizePercentage }} on {{ $labels.name }}"
+          runbook_url: "https://runbook.example.com/HighCPU"
+
+      # Low Disk Space
+      - alert: LowDiskSpace
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low disk space"
+          description: "Disk space is {{ $value | humanizePercentage }} available on {{ $labels.instance }}"
+          runbook_url: "https://runbook.example.com/LowDisk"
+
+      # Redis Memory Usage
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_used_bytes{job="redis"} / redis_memory_max_bytes{job="redis"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis high memory usage"
+          description: "Redis memory usage is {{ $value | humanizePercentage }}"
+
+  - name: dns_checker_external
+    rules:
+      # External DNS Server Failure
+      - alert: ExternalDNSServerDown
+        expr: probe_success{job="blackbox-dns"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "External DNS server is down"
+          description: "DNS server {{ $labels.instance }} is not responding"
+
+      # Website Down
+      - alert: WebsiteDown
+        expr: probe_success{job="blackbox-http"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DNS Checker website is down"
+          description: "{{ $labels.instance }} is not accessible"
+          runbook_url: "https://runbook.example.com/WebsiteDown"
+
+      # High HTTP Response Time
+      - alert: HighHTTPResponseTime
+        expr: probe_http_duration_seconds{job="blackbox-http"} > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High HTTP response time"
+          description: "HTTP response time is {{ $value }}s for {{ $labels.instance }}"
+
+  - name: dns_checker_security
+    rules:
+      # Too Many Failed Requests
+      - alert: TooManyFailedRequests
+        expr: rate(http_requests_total{status=~"4.."}[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of 4xx responses"
+          description: "Rate of 4xx responses is {{ $value }} req/sec"
+          runbook_url: "https://runbook.example.com/SecurityIncident"
+
+      # Unusual Request Pattern
+      - alert: UnusualRequestPattern
+        expr: increase(http_requests_total[1h]) > 10000
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Unusual request pattern detected"
+          description: "{{ $value }} requests in the last hour, which is unusually high"
+
+  - name: dns_checker_business
+    rules:
+      # Low User Activity
+      - alert: LowUserActivity
+        expr: rate(http_requests_total{endpoint="/api/dns/check"}[1h]) < 0.1
+        for: 2h
+        labels:
+          severity: info
+        annotations:
+          summary: "Low user activity"
+          description: "DNS check requests are very low: {{ $value }} req/sec over the last hour"
+
+      # DeadMansSwitch
+      - alert: DeadMansSwitch
+        expr: vector(1)
+        for: 0s
+        labels:
+          severity: none
+        annotations:
+          summary: "DeadMansSwitch"
+          description: "This alert is always firing to ensure the alerting pipeline is working"

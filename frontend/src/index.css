@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-slate-700;
+  }
+  
+  body {
+    @apply bg-slate-900 text-slate-100;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+  
+  input[type="checkbox"]:indeterminate {
+    @apply bg-slate-600 border-slate-500;
+  }
+  
+  input[type="checkbox"]:indeterminate::before {
+    content: "";
+    @apply block w-2 h-0.5 bg-slate-300 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2;
+  }
+}
+
+@layer components {
+  .glass-morphism {
+    @apply bg-slate-800/50 backdrop-blur border border-slate-700;
+  }
+  
+  .success-badge {
+    @apply bg-success/20 text-success border border-success/50;
+  }
+  
+  .error-badge {
+    @apply bg-error/20 text-error border border-error/50;
+  }
+  
+  .input-field {
+    @apply bg-slate-800 border border-slate-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-white placeholder-slate-400;
+  }
+  
+  .btn-primary {
+    @apply bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors duration-200 disabled:bg-blue-800 disabled:cursor-not-allowed;
+  }
+  
+  .btn-success {
+    @apply bg-success hover:bg-green-700 text-white font-medium py-2 px-4 rounded-md transition-colors duration-200 disabled:bg-green-800 disabled:cursor-not-allowed;
+  }
+  
+  .btn-danger {
+    @apply bg-error hover:bg-red-700 text-white font-medium py-2 px-4 rounded-md transition-colors duration-200 disabled:bg-red-800 disabled:cursor-not-allowed;
+  }
+}
+
+@layer utilities {
+  .transition-smooth {
+    @apply transition-all duration-200 ease-in-out;
+  }
+}

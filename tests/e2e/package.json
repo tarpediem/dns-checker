@@ -1,0 +1,18 @@
+{
+  "name": "dns-checker-e2e-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "End-to-end tests for DNS Checker application",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:debug": "playwright test --debug",
+    "test:ui": "playwright test --ui",
+    "test:report": "playwright show-report",
+    "test:codegen": "playwright codegen http://localhost:5173"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@playwright/test": "^1.40.0"
+  }
+}

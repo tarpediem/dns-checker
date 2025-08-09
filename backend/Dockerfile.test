@@ -1,0 +1,28 @@
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install test dependencies including wget for health checks
+RUN apk add --no-cache wget
+
+# Copy package files
+COPY package*.json ./
+
+# Install all dependencies (including dev dependencies for testing)
+RUN npm ci
+
+# Copy source code
+COPY . .
+
+# Create coverage directory
+RUN mkdir -p coverage
+
+# Set proper permissions
+RUN chown -R node:node /app
+USER node
+
+# Expose port for integration tests
+EXPOSE 3001
+
+# Default command runs tests
+CMD ["npm", "run", "test:coverage"]

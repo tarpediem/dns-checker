@@ -1,0 +1,135 @@
+# Prometheus Production Configuration
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'dns-checker-prod'
+    replica: 'prometheus-1'
+
+rule_files:
+  - "/etc/prometheus/alerts.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          - alertmanager:9093
+      path_prefix: /
+      scheme: http
+      timeout: 10s
+
+scrape_configs:
+  # DNS Checker Backend
+  - job_name: 'dns-checker-backend'
+    static_configs:
+      - targets: ['dns-checker-backend-1:3001', 'dns-checker-backend-2:3001']
+    metrics_path: /metrics
+    scrape_interval: 15s
+    scrape_timeout: 10s
+
+  # Nginx Metrics
+  - job_name: 'nginx'
+    static_configs:
+      - targets: ['nginx:8080']
+    metrics_path: /metrics
+    scrape_interval: 30s
+
+  # Redis Metrics
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis:6379']
+    metrics_path: /metrics
+    scrape_interval: 30s
+
+  # Node Exporter
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+    scrape_interval: 30s
+
+  # Container Metrics
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+    scrape_interval: 30s
+
+  # Prometheus Self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+    scrape_interval: 30s
+
+  # Grafana Metrics
+  - job_name: 'grafana'
+    static_configs:
+      - targets: ['grafana:3000']
+    metrics_path: /metrics
+    scrape_interval: 60s
+
+  # Alertmanager
+  - job_name: 'alertmanager'
+    static_configs:
+      - targets: ['alertmanager:9093']
+    scrape_interval: 30s
+
+  # Blackbox Exporter for external monitoring
+  - job_name: 'blackbox-http'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+        - https://dns-checker.example.com
+        - https://dns-checker.example.com/api/health
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # DNS Monitoring
+  - job_name: 'blackbox-dns'
+    metrics_path: /probe
+    params:
+      module: [dns_tcp]
+    static_configs:
+      - targets:
+        - 8.8.8.8
+        - 1.1.1.1
+        - dns-checker.example.com
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+# Recording Rules for Performance
+recording_rules:
+  - name: dns_checker_performance
+    rules:
+    - record: dns_checker:request_rate_5m
+      expr: rate(http_requests_total{job="dns-checker-backend"}[5m])
+    
+    - record: dns_checker:error_rate_5m
+      expr: rate(http_requests_total{job="dns-checker-backend",status=~"5.."}[5m]) / rate(http_requests_total{job="dns-checker-backend"}[5m])
+    
+    - record: dns_checker:response_time_p95
+      expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="dns-checker-backend"}[5m]))
+    
+    - record: dns_checker:dns_resolution_success_rate
+      expr: rate(dns_resolutions_total{status="success"}[5m]) / rate(dns_resolutions_total[5m])
+
+  - name: system_performance
+    rules:
+    - record: instance:cpu_usage_rate_5m
+      expr: 1 - rate(node_cpu_seconds_total{mode="idle"}[5m])
+    
+    - record: instance:memory_usage_percent
+      expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100
+    
+    - record: instance:disk_usage_percent
+      expr: (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100

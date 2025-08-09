@@ -1,0 +1,24 @@
+FROM mcr.microsoft.com/playwright:v1.40.0-focal
+
+WORKDIR /app
+
+# Copy package files for E2E tests
+COPY tests/e2e/package*.json ./
+
+# Install E2E test dependencies
+RUN npm ci
+
+# Copy E2E test configuration and tests
+COPY tests/e2e ./
+
+# Install Playwright browsers
+RUN npx playwright install
+
+# Create directories for test results
+RUN mkdir -p test-results playwright-report
+
+# Set proper permissions
+RUN chmod -R 755 /app
+
+# Default command runs E2E tests
+CMD ["npx", "playwright", "test", "--reporter=html"]

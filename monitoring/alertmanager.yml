@@ -1,0 +1,111 @@
+# Alertmanager Configuration
+global:
+  smtp_smarthost: 'smtp.example.com:587'
+  smtp_from: 'alerts@dns-checker.example.com'
+  smtp_auth_username: 'alerts@dns-checker.example.com'
+  smtp_auth_password: 'your-smtp-password'
+
+route:
+  group_by: ['alertname', 'cluster', 'service']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 12h
+  receiver: 'web.hook'
+  routes:
+  - match:
+      severity: critical
+    receiver: 'critical-alerts'
+    group_wait: 5s
+    repeat_interval: 5m
+  - match:
+      severity: warning
+    receiver: 'warning-alerts'
+    repeat_interval: 1h
+  - match:
+      alertname: DeadMansSwitch
+    receiver: 'null'
+
+receivers:
+- name: 'web.hook'
+  webhook_configs:
+  - url: 'http://localhost:5001/'
+    send_resolved: true
+
+- name: 'null'
+
+- name: 'critical-alerts'
+  email_configs:
+  - to: 'ops-critical@example.com'
+    subject: '[CRITICAL] DNS Checker Alert - {{ .GroupLabels.alertname }}'
+    body: |
+      {{ range .Alerts -}}
+      Alert: {{ .Annotations.summary }}
+      Description: {{ .Annotations.description }}
+      
+      Details:
+      {{ range .Labels.SortedPairs -}}
+      {{ .Name }}: {{ .Value }}
+      {{ end }}
+      
+      Runbook: {{ .Annotations.runbook_url }}
+      {{ end }}
+  
+  slack_configs:
+  - api_url: 'YOUR_SLACK_WEBHOOK_URL'
+    channel: '#alerts-critical'
+    title: 'DNS Checker Critical Alert'
+    text: |
+      {{ range .Alerts -}}
+      *Alert:* {{ .Annotations.summary }}
+      *Description:* {{ .Annotations.description }}
+      *Severity:* {{ .Labels.severity }}
+      *Instance:* {{ .Labels.instance }}
+      {{ end }}
+    send_resolved: true
+
+- name: 'warning-alerts'
+  email_configs:
+  - to: 'ops-team@example.com'
+    subject: '[WARNING] DNS Checker Alert - {{ .GroupLabels.alertname }}'
+    body: |
+      {{ range .Alerts -}}
+      Alert: {{ .Annotations.summary }}
+      Description: {{ .Annotations.description }}
+      
+      Details:
+      {{ range .Labels.SortedPairs -}}
+      {{ .Name }}: {{ .Value }}
+      {{ end }}
+      {{ end }}
+  
+  slack_configs:
+  - api_url: 'YOUR_SLACK_WEBHOOK_URL'
+    channel: '#alerts-warning'
+    title: 'DNS Checker Warning'
+    text: |
+      {{ range .Alerts -}}
+      *Alert:* {{ .Annotations.summary }}
+      *Description:* {{ .Annotations.description }}
+      *Severity:* {{ .Labels.severity }}
+      {{ end }}
+    send_resolved: true
+
+- name: 'pagerduty-critical'
+  pagerduty_configs:
+  - service_key: 'YOUR_PAGERDUTY_SERVICE_KEY'
+    description: 'DNS Checker Critical Alert - {{ .GroupLabels.alertname }}'
+    client: 'Alertmanager'
+    client_url: 'https://prometheus.example.com'
+    details:
+      summary: '{{ .CommonAnnotations.summary }}'
+      description: '{{ .CommonAnnotations.description }}'
+
+inhibit_rules:
+- source_match:
+    severity: 'critical'
+  target_match:
+    severity: 'warning'
+  equal: ['alertname', 'cluster', 'service']
+
+templates:
+- '/etc/alertmanager/templates/*.tmpl'

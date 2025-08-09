@@ -1,0 +1,128 @@
+version: '3.8'
+
+services:
+  backend-test:
+    build: 
+      context: ./backend
+      dockerfile: Dockerfile.test
+    container_name: dns-checker-backend-test
+    environment:
+      - NODE_ENV=test
+      - PORT=3001
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    working_dir: /app
+    command: npm run test:coverage
+    networks:
+      - dns-checker-test-net
+    profiles:
+      - test
+
+  frontend-test:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.test
+    container_name: dns-checker-frontend-test
+    environment:
+      - NODE_ENV=test
+      - VITE_API_URL=http://backend-test:3001
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    working_dir: /app
+    command: npm run test:coverage
+    networks:
+      - dns-checker-test-net
+    profiles:
+      - test
+
+  backend-integration:
+    build: ./backend
+    container_name: dns-checker-backend-integration
+    environment:
+      - NODE_ENV=test
+      - PORT=3001
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    networks:
+      - dns-checker-test-net
+    profiles:
+      - integration
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend-integration:
+    build: ./frontend
+    container_name: dns-checker-frontend-integration
+    environment:
+      - NODE_ENV=test
+      - VITE_API_URL=http://backend-integration:3001
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      backend-integration:
+        condition: service_healthy
+    networks:
+      - dns-checker-test-net
+    profiles:
+      - integration
+    command: npm run test:run
+
+  # E2E testing service with Playwright
+  e2e-test:
+    build:
+      context: .
+      dockerfile: Dockerfile.e2e
+    container_name: dns-checker-e2e-test
+    environment:
+      - NODE_ENV=test
+      - FRONTEND_URL=http://frontend-integration:5173
+      - BACKEND_URL=http://backend-integration:3001
+    volumes:
+      - ./tests/e2e:/app/tests
+      - ./test-results:/app/test-results
+      - ./playwright-report:/app/playwright-report
+    depends_on:
+      backend-integration:
+        condition: service_healthy
+      frontend-integration:
+        condition: service_started
+    networks:
+      - dns-checker-test-net
+    profiles:
+      - e2e
+    command: npx playwright test
+
+  # Test result aggregation service
+  test-reporter:
+    build:
+      context: .
+      dockerfile: Dockerfile.reporter
+    container_name: dns-checker-test-reporter
+    volumes:
+      - ./backend/coverage:/app/backend-coverage
+      - ./frontend/coverage:/app/frontend-coverage
+      - ./test-results:/app/e2e-results
+      - ./test-reports:/app/reports
+    networks:
+      - dns-checker-test-net
+    profiles:
+      - report
+    command: node generate-report.js
+
+networks:
+  dns-checker-test-net:
+    driver: bridge
+    name: dns-checker-test-network
+
+volumes:
+  backend-test-coverage:
+  frontend-test-coverage:
+  e2e-test-results:

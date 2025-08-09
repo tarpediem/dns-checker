@@ -1,0 +1,127 @@
+# CSV Upload Feature - Prometheus Alerting Rules
+
+groups:
+  - name: csv_upload_alerts
+    rules:
+      # High CSV upload failure rate
+      - alert: HighCSVUploadFailureRate
+        expr: rate(csv_upload_errors_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+          component: csv_upload
+        annotations:
+          summary: "High CSV upload failure rate detected"
+          description: "CSV upload failure rate is {{ $value }} errors per second over the last 5 minutes"
+
+      # CSV processing taking too long
+      - alert: CSVProcessingTimeout
+        expr: csv_processing_duration_seconds{quantile="0.95"} > 30
+        for: 1m
+        labels:
+          severity: warning
+          component: csv_upload
+        annotations:
+          summary: "CSV processing is taking too long"
+          description: "95th percentile CSV processing time is {{ $value }} seconds"
+
+      # Too many concurrent CSV uploads
+      - alert: HighConcurrentCSVUploads
+        expr: csv_concurrent_uploads > 5
+        for: 1m
+        labels:
+          severity: warning
+          component: csv_upload
+        annotations:
+          summary: "High number of concurrent CSV uploads"
+          description: "Currently {{ $value }} CSV files are being processed concurrently"
+
+      # CSV upload memory usage spike
+      - alert: CSVUploadMemorySpike
+        expr: increase(process_resident_memory_bytes[5m]) > 100000000  # 100MB increase
+        for: 2m
+        labels:
+          severity: warning
+          component: memory
+        annotations:
+          summary: "Memory usage spike during CSV processing"
+          description: "Memory usage increased by {{ $value | humanizeBytes }} in the last 5 minutes"
+
+      # CSV temp directory size growing
+      - alert: CSVTempDirectorySizeGrowth
+        expr: csv_temp_directory_size_bytes > 50000000  # 50MB
+        for: 5m
+        labels:
+          severity: warning
+          component: storage
+        annotations:
+          summary: "CSV temporary directory size is growing"
+          description: "CSV temp directory size is {{ $value | humanizeBytes }}"
+
+      # CSV rate limiting triggered frequently
+      - alert: CSVRateLimitingActive
+        expr: rate(csv_rate_limit_exceeded_total[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: info
+          component: rate_limiting
+        annotations:
+          summary: "CSV upload rate limiting is frequently triggered"
+          description: "Rate limiting triggered {{ $value }} times per second over the last 5 minutes"
+
+      # Large CSV files being uploaded frequently
+      - alert: LargeCSVFilesFrequent
+        expr: rate(csv_file_size_large_total[10m]) > 0.1
+        for: 5m
+        labels:
+          severity: info
+          component: csv_upload
+        annotations:
+          summary: "Large CSV files uploaded frequently"
+          description: "{{ $value }} large CSV files uploaded per second over the last 10 minutes"
+
+      # CSV validation errors spike
+      - alert: CSVValidationErrorsSpike
+        expr: rate(csv_validation_errors_total[5m]) > 0.2
+        for: 3m
+        labels:
+          severity: warning
+          component: validation
+        annotations:
+          summary: "High rate of CSV validation errors"
+          description: "CSV validation error rate is {{ $value }} errors per second"
+
+  - name: file_upload_infrastructure
+    rules:
+      # Nginx upload timeouts
+      - alert: NginxUploadTimeouts
+        expr: rate(nginx_http_request_duration_seconds_count{status=~"408|504"}[5m]) > 0.01
+        for: 2m
+        labels:
+          severity: warning
+          component: nginx
+        annotations:
+          summary: "Nginx upload timeouts detected"
+          description: "Upload timeout rate is {{ $value }} per second"
+
+      # Backend upload endpoint errors
+      - alert: BackendUploadErrors
+        expr: rate(http_requests_total{endpoint=~".*(bulk-import|bulk-check).*",status=~"5.."}[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          component: backend
+        annotations:
+          summary: "High error rate on upload endpoints"
+          description: "Upload endpoint error rate is {{ $value }} per second"
+
+      # Disk space for temp uploads
+      - alert: UploadDiskSpaceLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/tmp"} / node_filesystem_size_bytes{mountpoint="/tmp"}) < 0.1
+        for: 1m
+        labels:
+          severity: critical
+          component: storage
+        annotations:
+          summary: "Low disk space for file uploads"
+          description: "Only {{ $value | humanizePercentage }} disk space available for uploads"
